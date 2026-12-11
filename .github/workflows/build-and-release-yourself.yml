@@ -133,6 +133,8 @@ jobs:
             rm -rf Payload/Spotify.app/Watch
           fi
           
+          # Rebuild from scratch: updating a ZIP retains deleted Watch entries.
+          rm -f "$(basename "$OUT_IPA")"
           zip -qry "$(basename "$OUT_IPA")" Payload
           rm -rf Payload
 
@@ -148,6 +150,28 @@ jobs:
         run: |
           chmod +x Tools/alt-icons.sh
           Tools/alt-icons.sh "$OUT_IPA"
+
+      - name: Verify Apple Watch bundles are absent from final IPAs
+        run: |
+          python3 - "$OUT_IPA" "$PATCHED_IPA" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          watch_dirs = {"Watch", "WatchKit", "WatchKitSupport", "com.apple.WatchPlaceholder"}
+          for path in sys.argv[1:]:
+              with ZipFile(path) as ipa:
+                  names = ipa.namelist()
+                  if "Payload/Spotify.app/Info.plist" not in names:
+                      raise SystemExit(f"Invalid IPA layout: {path}")
+                  remaining = [
+                      name for name in names
+                      if name.startswith("Payload/")
+                      and any(part in watch_dirs for part in name.rstrip("/").split("/"))
+                  ]
+                  if remaining:
+                      raise SystemExit(f"Watch bundles survived in {path}: {remaining[:10]}")
+                  print(f"Verified no Watch bundles: {path}")
+          PY
 
       - name: Upload IPA artifact
         if: ${{ inputs.upload_method == 'artifacts' || inputs.upload_method == 'both' }}
